@@ -52,11 +52,21 @@ jobs:
               "${FLAGS[@]}"
 
             echo "$FULL" | jq -c '.assets[]' | while read -r asset; do
-              URL=$(echo "$asset" | jq -r '.browserDownloadUrl')
+              set +e
+              URL=$(echo "$asset" | jq -r '.browserDownloadUrl // .url // empty')
               FNAME=$(echo "$asset" | jq -r '.name')
+              if [[ -z "$URL" ]]; then
+                echo "⚠️ $FNAME download url empty, skip"
+                continue
+              fi
               echo "⬇️ Downloading $FNAME"
-              curl -L -o "$FNAME" "$URL"
-              gh release upload -R "$TARGET" "$TAG" "$FNAME" --clobber
-              rm -f "$FNAME"
+              curl -L -H "Authorization: token $GH_TOKEN" -o "$FNAME" "$URL"
+              if [ $? -eq 0 ]; then
+                gh release upload -R "$TARGET" "$TAG" "$FNAME" --clobber
+                rm -f "$FNAME"
+              else
+                echo "❌ $FNAME download failed, skip this file"
+              fi
+              set -e
             done
           done
