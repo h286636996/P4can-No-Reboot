@@ -1,0 +1,56 @@
+name: Sync P4can-No-Reboot upstream Release
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 8 * * *"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y gh jq curl
+
+      - name: Sync releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM: baicyber/P4can-No-Reboot
+          TARGET: ${{ github.repository }}
+        run: |
+          set -e
+          gh release list -R "$UPSTREAM" --json tagName,name,body,isDraft,isPrerelease | jq 'reverse | .[]' -c | while read -r r; do
+            TAG=$(echo "$r" | jq -r '.tagName')
+            NAME=$(echo "$r" | jq -r '.name')
+            BODY=$(echo "$r" | jq -r '.body')
+            IS_DRAFT=$(echo "$r" | jq -r '.isDraft')
+            IS_PRERELEASE=$(echo "$r" | jq -r '.isPrerelease')
+
+            echo "-------- Processing tag: $TAG --------"
+            if gh release view -R "$TARGET" "$TAG" >/dev/null 2>&1; then
+              echo "✅ $TAG already exists, skip"
+              continue
+            fi
+
+            echo "🔄 $TAG not found, creating release..."
+            # 创建 release
+            gh release create -R "$TARGET" "$TAG" \
+              --title "$NAME" \
+              --notes "$BODY" \
+              --draft "$IS_DRAFT" \
+              --prerelease "$IS_PRERELEASE"
+
+            # 拉取资产并上传
+            ASSETS=$(gh release view -R "$UPSTREAM" "$TAG" --json assets | jq -c '.assets[]')
+            echo "$ASSETS" | while read -r asset; do
+              URL=$(echo "$asset" | jq -r '.browserDownloadUrl')
+              FNAME=$(echo "$asset" | jq -r '.name')
+              echo "⬇️ Downloading $FNAME"
+              curl -L -o "$FNAME" "$URL"
+              gh release upload -R "$TARGET" "$TAG" "$FNAME" --clobber
+              rm -f "$FNAME"
+            done
+          done
