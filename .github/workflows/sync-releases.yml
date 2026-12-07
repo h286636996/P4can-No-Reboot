@@ -35,15 +35,21 @@ jobs:
             fi
 
             echo "🔄 $TAG not found, fetch full info..."
-            # 单独 view 拿 body + assets
             FULL=$(gh release view -R "$UPSTREAM" "$TAG" --json body,assets)
             BODY=$(echo "$FULL" | jq -r '.body')
+
+            FLAGS=()
+            if [[ "$IS_DRAFT" == "true" ]]; then
+              FLAGS+=(--draft)
+            fi
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              FLAGS+=(--prerelease)
+            fi
 
             gh release create -R "$TARGET" "$TAG" \
               --title "$NAME" \
               --notes "$BODY" \
-              --draft "$IS_DRAFT" \
-              --prerelease "$IS_PRERELEASE"
+              "${FLAGS[@]}"
 
             echo "$FULL" | jq -c '.assets[]' | while read -r asset; do
               URL=$(echo "$asset" | jq -r '.browserDownloadUrl')
