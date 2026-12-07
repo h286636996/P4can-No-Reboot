@@ -15,29 +15,38 @@ jobs:
           sudo apt update
           sudo apt install -y gh jq curl
 
-      - name: Sync releases
+      - name: Sync releases in fixed upstream order
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           UPSTREAM: baicyber/P4can-No-Reboot
           TARGET: ${{ github.repository }}
         run: |
           set -e
-          # 分页获取全部 releases，按发布时间升序（旧的先建）
-          ALL_RELEASES=$(gh api --paginate "/repos/$UPSTREAM/releases?per_page=100")
-          echo "$ALL_RELEASES" | jq 'sort_by(.publishedAt) | .[]' -c | while read -r r; do
-            TAG=$(echo "$r" | jq -r '.tag_name')
-            NAME=$(echo "$r" | jq -r '.name')
-            IS_DRAFT=$(echo "$r" | jq -r '.draft')
-            IS_PRERELEASE=$(echo "$r" | jq -r '.prerelease')
-            BODY=$(echo "$r" | jq -r '.body')
+          TAGS=(
+            "v3.29.3-src2"
+            "v3.29.3-amb11"
+            "v3.29.3-cap1"
+            "v3.29.3-kl22"
+            "v3.29.3-chiptemp"
+            "v3.29.3-nr-wifi9-pollfix"
+            "v3.29.3-ui-final"
+            "v3.29.3-alight-shift-gpio-rebootfix"
+          )
 
+          for TAG in "${TAGS[@]}"; do
             echo "-------- Processing tag: $TAG --------"
             if gh release view -R "$TARGET" "$TAG" >/dev/null 2>&1; then
               echo "✅ $TAG already exists, skip"
               continue
             fi
 
-            echo "🔄 $TAG not found, creating..."
+            echo "🔄 Fetch upstream release info for $TAG"
+            FULL=$(gh release view -R "$UPSTREAM" "$TAG" --json body,assets,name,draft,prerelease)
+            NAME=$(echo "$FULL" | jq -r '.name')
+            BODY=$(echo "$FULL" | jq -r '.body')
+            IS_DRAFT=$(echo "$FULL" | jq -r '.draft')
+            IS_PRERELEASE=$(echo "$FULL" | jq -r '.prerelease')
+
             FLAGS=()
             if [[ "$IS_DRAFT" == "true" ]]; then
               FLAGS+=(--draft)
@@ -51,21 +60,21 @@ jobs:
               --notes "$BODY" \
               "${FLAGS[@]}"
 
-            echo "$r" | jq -c '.assets[]' | while read -r asset; do
+            echo "$FULL" | jq -c '.assets[]' | while read -r asset; do
               set +e
               URL=$(echo "$asset" | jq -r '.browser_download_url // .url // empty')
               FNAME=$(echo "$asset" | jq -r '.name')
               if [[ -z "$URL" ]]; then
-                echo "⚠️ $FNAME download url empty, skip"
+                echo "⚠️ $FNAME url empty, skip"
                 continue
               fi
-              echo "⬇️ Downloading $FNAME"
+              echo "⬇️ Download $FNAME"
               curl -L -H "Authorization: token $GH_TOKEN" -o "$FNAME" "$URL"
               if [ $? -eq 0 ]; then
                 gh release upload -R "$TARGET" "$TAG" "$FNAME" --clobber
                 rm -f "$FNAME"
               else
-                echo "❌ $FNAME download failed, skip this file"
+                echo "❌ $FNAME download failed, skip"
               fi
               set -e
             done
