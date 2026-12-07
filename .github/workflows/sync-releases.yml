@@ -22,10 +22,9 @@ jobs:
           TARGET: ${{ github.repository }}
         run: |
           set -e
-          gh release list -R "$UPSTREAM" --json tagName,name,body,isDraft,isPrerelease | jq 'reverse | .[]' -c | while read -r r; do
+          gh release list -R "$UPSTREAM" --json tagName,name,isDraft,isPrerelease | jq 'reverse | .[]' -c | while read -r r; do
             TAG=$(echo "$r" | jq -r '.tagName')
             NAME=$(echo "$r" | jq -r '.name')
-            BODY=$(echo "$r" | jq -r '.body')
             IS_DRAFT=$(echo "$r" | jq -r '.isDraft')
             IS_PRERELEASE=$(echo "$r" | jq -r '.isPrerelease')
 
@@ -35,17 +34,18 @@ jobs:
               continue
             fi
 
-            echo "🔄 $TAG not found, creating release..."
-            # 创建 release
+            echo "🔄 $TAG not found, fetch full info..."
+            # 单独 view 拿 body + assets
+            FULL=$(gh release view -R "$UPSTREAM" "$TAG" --json body,assets)
+            BODY=$(echo "$FULL" | jq -r '.body')
+
             gh release create -R "$TARGET" "$TAG" \
               --title "$NAME" \
               --notes "$BODY" \
               --draft "$IS_DRAFT" \
               --prerelease "$IS_PRERELEASE"
 
-            # 拉取资产并上传
-            ASSETS=$(gh release view -R "$UPSTREAM" "$TAG" --json assets | jq -c '.assets[]')
-            echo "$ASSETS" | while read -r asset; do
+            echo "$FULL" | jq -c '.assets[]' | while read -r asset; do
               URL=$(echo "$asset" | jq -r '.browserDownloadUrl')
               FNAME=$(echo "$asset" | jq -r '.name')
               echo "⬇️ Downloading $FNAME"
