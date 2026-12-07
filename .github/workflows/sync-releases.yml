@@ -41,7 +41,11 @@ jobs:
             fi
 
             echo "🔄 Fetch upstream release info for $TAG"
-            FULL=$(gh release view -R "$UPSTREAM" "$TAG" --json body,assets,name,isDraft,isPrerelease)
+            if ! FULL=$(gh release view -R "$UPSTREAM" "$TAG" --json body,assets,name,isDraft,isPrerelease 2>/dev/null); then
+              echo "⚠️  upstream $TAG has no release, skip"
+              continue
+            fi
+
             NAME=$(echo "$FULL" | jq -r '.name')
             BODY=$(echo "$FULL" | jq -r '.body')
             IS_DRAFT=$(echo "$FULL" | jq -r '.isDraft')
@@ -65,7 +69,7 @@ jobs:
               URL=$(echo "$asset" | jq -r '.browserDownloadUrl // .url // empty')
               FNAME=$(echo "$asset" | jq -r '.name')
               if [[ -z "$URL" || -z "$FNAME" ]]; then
-                echo "⚠️ 跳过无效资产"
+                echo "⚠️  跳过无效资产"
                 continue
               fi
               echo "⬇️ Download $FNAME"
