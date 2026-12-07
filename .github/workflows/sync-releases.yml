@@ -22,11 +22,14 @@ jobs:
           TARGET: ${{ github.repository }}
         run: |
           set -e
-          gh release list -R "$UPSTREAM" --json tagName,name,isDraft,isPrerelease | jq 'reverse | .[]' -c | while read -r r; do
-            TAG=$(echo "$r" | jq -r '.tagName')
+          # 分页获取全部 releases，按发布时间升序（旧的先建）
+          ALL_RELEASES=$(gh api --paginate "/repos/$UPSTREAM/releases?per_page=100")
+          echo "$ALL_RELEASES" | jq 'sort_by(.publishedAt) | .[]' -c | while read -r r; do
+            TAG=$(echo "$r" | jq -r '.tag_name')
             NAME=$(echo "$r" | jq -r '.name')
-            IS_DRAFT=$(echo "$r" | jq -r '.isDraft')
-            IS_PRERELEASE=$(echo "$r" | jq -r '.isPrerelease')
+            IS_DRAFT=$(echo "$r" | jq -r '.draft')
+            IS_PRERELEASE=$(echo "$r" | jq -r '.prerelease')
+            BODY=$(echo "$r" | jq -r '.body')
 
             echo "-------- Processing tag: $TAG --------"
             if gh release view -R "$TARGET" "$TAG" >/dev/null 2>&1; then
@@ -34,10 +37,7 @@ jobs:
               continue
             fi
 
-            echo "🔄 $TAG not found, fetch full info..."
-            FULL=$(gh release view -R "$UPSTREAM" "$TAG" --json body,assets)
-            BODY=$(echo "$FULL" | jq -r '.body')
-
+            echo "🔄 $TAG not found, creating..."
             FLAGS=()
             if [[ "$IS_DRAFT" == "true" ]]; then
               FLAGS+=(--draft)
@@ -51,9 +51,9 @@ jobs:
               --notes "$BODY" \
               "${FLAGS[@]}"
 
-            echo "$FULL" | jq -c '.assets[]' | while read -r asset; do
+            echo "$r" | jq -c '.assets[]' | while read -r asset; do
               set +e
-              URL=$(echo "$asset" | jq -r '.browserDownloadUrl // .url // empty')
+              URL=$(echo "$asset" | jq -r '.browser_download_url // .url // empty')
               FNAME=$(echo "$asset" | jq -r '.name')
               if [[ -z "$URL" ]]; then
                 echo "⚠️ $FNAME download url empty, skip"
